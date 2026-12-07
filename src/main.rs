@@ -1,7 +1,6 @@
 mod audit;
 mod catalog;
 mod collab;
-#[cfg(target_os = "linux")]
 mod daemon;
 mod data_root;
 mod durable;
@@ -48,7 +47,6 @@ use settings::{Command, HttpAuthority, Settings};
 #[derive(Clone, Copy)]
 enum RunMode {
     Foreground,
-    #[cfg(target_os = "linux")]
     Daemon,
 }
 
@@ -67,18 +65,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         Ok(Command::Help) => {
             print!("{}", settings::HELP);
             #[cfg(target_os = "linux")]
-            print!("{}", settings::DAEMON_HELP);
+            print!("{}", settings::LINUX_MODEL_HELP);
             Ok(())
         }
         Ok(Command::Probe { mode, directory }) => edge_probe::run(mode, &directory),
         Ok(Command::Serve(settings)) => serve_http(settings, RunMode::Foreground),
-        #[cfg(target_os = "linux")]
         Ok(Command::Start) => Ok(daemon::start()?),
-        #[cfg(target_os = "linux")]
         Ok(Command::Status) => Ok(daemon::status()?),
-        #[cfg(target_os = "linux")]
         Ok(Command::Stop) => Ok(daemon::stop()?),
-        #[cfg(target_os = "linux")]
         Ok(Command::Daemon(settings)) => {
             let result = serve_http(settings, RunMode::Daemon);
             if let Err(error) = &result {
@@ -113,7 +107,6 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
         .map(|value| model_http::Rerank::new(value).map(Arc::new))
         .transpose()?;
     let root = data_root::Root::open_default()?;
-    #[cfg(target_os = "linux")]
     if matches!(mode, RunMode::Daemon) {
         daemon::redirect_log(root.path())?;
     }
@@ -121,7 +114,7 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
     let (embedding, rerank) = model_defaults::resolve(embedding, rerank);
     let catalog = Arc::new(catalog::Catalog::open(root)?);
     let audit = Arc::new(audit::Audit::open(catalog.root_path(), &catalog)?);
-    let shutdown = shutdown_signal().map_err(|error| {
+    let shutdown = shutdown_signal(mode).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("could not register shutdown signals: {error}"),
@@ -157,7 +150,6 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
             mcp_origins,
             cancellation.clone(),
         ));
-    #[cfg(target_os = "linux")]
     let mut control = None;
     match mode {
         RunMode::Foreground => {
@@ -175,7 +167,6 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
             println!("Web: http://{web_address}/");
             println!("Fusion mode: {}", fusion.as_str());
         }
-        #[cfg(target_os = "linux")]
         RunMode::Daemon => {
             let socket = daemon::Control::bind(catalog.root_path())?;
             eprintln!("Listening on http://{bound}");
@@ -199,7 +190,6 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
     cancellation.cancel();
     jobs.close();
     jobs.wait().await;
-    #[cfg(target_os = "linux")]
     let reply = if let Some(control) = control {
         let (socket, reply) = control.await??;
         drop(socket);
@@ -209,7 +199,6 @@ async fn serve(settings: Settings, mode: RunMode) -> Result<(), Box<dyn Error>> 
     };
     drop(catalog);
     stopped?;
-    #[cfg(target_os = "linux")]
     if let Some(reply) = reply {
         daemon::confirm_stop(reply).await;
     }
@@ -268,21 +257,27 @@ async fn require_http_access(
 }
 
 #[cfg(windows)]
-fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
+fn shutdown_signal(mode: RunMode) -> io::Result<impl Future<Output = ()>> {
     use tokio::signal::windows::{ctrl_break, ctrl_c};
 
-    let mut interrupt = ctrl_c()?;
-    let mut ctrl_break = ctrl_break()?;
+    let signals = match mode {
+        RunMode::Foreground => Some((ctrl_c()?, ctrl_break()?)),
+        RunMode::Daemon => None,
+    };
     Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {},
-            _ = ctrl_break.recv() => {},
+        if let Some((mut interrupt, mut ctrl_break)) = signals {
+            tokio::select! {
+                _ = interrupt.recv() => {},
+                _ = ctrl_break.recv() => {},
+            }
+        } else {
+            std::future::pending().await
         }
     })
 }
 
 #[cfg(target_os = "linux")]
-fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
+fn shutdown_signal(_mode: RunMode) -> io::Result<impl Future<Output = ()>> {
     use tokio::signal::unix::{SignalKind, signal};
 
     let mut interrupt = signal(SignalKind::interrupt())?;

@@ -19,6 +19,13 @@ Rust Knowledge Server：从 Web 导入 Markdown，通过 Web 和只读 MCP 搜�
   rust-knowledge-server [选项]
   rust-knowledge-server --edge-probe <write|read> <目录>
 
+后台管理（Windows / CentOS 7，无需管理员权限）：
+  rust-knowledge-server start [启动选项]  后台启动，监听就绪后返回
+  rust-knowledge-server status           查看后台实例的 PID 和监听地址
+  rust-knowledge-server stop             正常停机并等待收尾
+  直接运行仍为前台模式。后台日志为数据目录中的 daemon.log。
+  不负责异常退出后拉起或开机自启。
+
 启动选项（不读取服务配置文件）：
   -h, --help                 显示本帮助并退出
   --listen <IP:PORT>         HTTP 监听；默认 0.0.0.0:9333（所有 IPv4 接口），IPv6 可用 [::]:9333
@@ -56,14 +63,7 @@ Rust Knowledge Server：从 Web 导入 Markdown，通过 Web 和只读 MCP 搜�
 ";
 
 #[cfg(target_os = "linux")]
-pub(crate) const DAEMON_HELP: &str = "
-
-CentOS 7 后台管理（无需 root）：
-  rust-knowledge-server start [启动选项]  后台启动，监听就绪后返回
-  rust-knowledge-server status           查看后台实例的 PID 和监听地址
-  rust-knowledge-server stop             正常停机并等待收尾
-  直接运行仍为前台模式；后台日志：/dev/shm/rust-knowledge-server/daemon.log。
-  不负责异常退出后拉起或开机自启。
+pub(crate) const LINUX_MODEL_HELP: &str = "
 
 模型自动配置：
   已有 OMP_OFFLINE=1 和有效 Claude Code 网关配置时，前台与 start 无需模型参数。
@@ -74,7 +74,6 @@ CentOS 7 后台管理（无需 root）：
   Token 仅发往配置的网关，不写入服务数据或日志；只使用获准发送的资料。
 ";
 
-#[cfg(target_os = "linux")]
 pub(crate) const DAEMON_CHILD: &str = "__daemon";
 
 pub(crate) enum Command {
@@ -84,13 +83,9 @@ pub(crate) enum Command {
         directory: PathBuf,
     },
     Serve(Settings),
-    #[cfg(target_os = "linux")]
     Start,
-    #[cfg(target_os = "linux")]
     Status,
-    #[cfg(target_os = "linux")]
     Stop,
-    #[cfg(target_os = "linux")]
     Daemon(Settings),
 }
 
@@ -149,7 +144,6 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> io::Result<Comm
         }
         return Ok(Command::Probe { mode, directory });
     }
-    #[cfg(target_os = "linux")]
     let daemon_command = match args.peek().and_then(|arg| arg.to_str()) {
         Some("start") => Some(false),
         Some(DAEMON_CHILD) => Some(true),
@@ -172,7 +166,6 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> io::Result<Comm
         }
         _ => None,
     };
-    #[cfg(target_os = "linux")]
     if daemon_command.is_some() {
         args.next();
     }
@@ -244,7 +237,6 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> io::Result<Comm
         rerank: rerank.finish("--rerank-url / --rerank-model", false)?,
         fusion: fusion.unwrap_or_default(),
     };
-    #[cfg(target_os = "linux")]
     if let Some(child) = daemon_command {
         return Ok(if child {
             Command::Daemon(settings)

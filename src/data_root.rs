@@ -14,6 +14,11 @@ pub(crate) const LINUX_ROOT: &str = "/dev/shm/rust-knowledge-server";
 #[cfg(target_os = "linux")]
 pub(crate) use platform::check_private_directory;
 
+#[cfg(windows)]
+pub(crate) fn default_path() -> io::Result<PathBuf> {
+    platform::default_path()
+}
+
 #[derive(Debug)]
 pub(crate) struct Root {
     path: PathBuf,
@@ -25,7 +30,7 @@ impl Root {
         #[cfg(target_os = "linux")]
         return Self::open(Path::new(LINUX_ROOT));
         #[cfg(windows)]
-        return Self::open(&platform::default_path()?);
+        return Self::open(&default_path()?);
     }
 
     pub(crate) fn path(&self) -> &Path {
