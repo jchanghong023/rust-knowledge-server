@@ -14,6 +14,8 @@ Rust Knowledge Server 是面向内网的 Markdown 技术知识库。通过 Web �
 
 ### Windows x64
 
+从 [GitHub Releases](https://github.com/jchanghong023/rust-knowledge-server/releases) 下载 `rust-knowledge-server-windows-x86_64.zip` 并解压。
+
 在可执行文件所在目录打开 PowerShell：
 
 ```powershell

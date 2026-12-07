@@ -1,4 +1,4 @@
-name: Release CentOS 7
+name: Release CentOS 7 and Windows x64
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-centos7:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -37,9 +37,37 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  build-windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.98.1
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          rustup target add x86_64-pc-windows-msvc
+      - name: Build and package for Windows x64
+        run: |
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          $exe = 'target/x86_64-pc-windows-msvc/release/rust-knowledge-server.exe'
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'rust-knowledge-server.exe --help failed' }
+          Compress-Archive -Path $exe -DestinationPath rust-knowledge-server-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-x86_64
+          path: rust-knowledge-server-windows-x86_64.zip
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
     if: github.event_name == 'push'
-    needs: build
+    needs: [build-centos7, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -47,9 +75,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: centos7-x86_64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-x86_64
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes rust-knowledge-server-centos7-x86_64.tar.gz
+            --verify-tag --generate-notes \
+            rust-knowledge-server-centos7-x86_64.tar.gz \
+            rust-knowledge-server-windows-x86_64.zip
